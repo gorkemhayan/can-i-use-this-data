@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Can I use this data?</title>
+  <meta name="description" content="Drop a data file and see what dates it covers, what is missing and what looks odd. The file stays on your computer.">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Can I use this data?</h1>
+    <p class="lead">Drop a file and see what is inside before you build on it. The file stays on your computer.</p>
+
+    <div id="drop" class="drop">
+      <label class="button" for="file">Choose a file</label>
+      <input id="file" type="file">
+      <button id="example" type="button" class="plain">Try an example</button>
+      <p>or drop it here. CSV, Excel, JSON, Parquet, PDF or a zip of them, up to 200 MB.</p>
+    </div>
+
+    <p id="status" role="status"></p>
+    <section id="result" aria-labelledby="result-title" hidden></section>
+    <footer><a href="privacy.html">Privacy and terms</a></footer>
+  </main>
+  <noscript><p>This page needs JavaScript, because the file is read by your own browser.</p></noscript>
+</body>
+</html>
