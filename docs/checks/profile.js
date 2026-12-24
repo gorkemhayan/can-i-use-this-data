@@ -6,12 +6,28 @@ const MISSING_WORDS = [
 const SOFT_WORDS = ["none", "unknown", "?", "nic", "brak", "yok", "missing", "blank", "not available"];
 const MARKER_NUMBERS = ["-1", "-9", "-99", "-999", "-9999", "-99999", "99", "999", "9999", "99999", "999999"];
 
+// English, Polish (both forms) and Turkish month names, written without accents
+const MONTHS = [
+  "january|jan|styczen|stycznia|sty|ocak|oca",
+  "february|feb|luty|lutego|lut|subat|sub",
+  "march|mar|marzec|marca|mart",
+  "april|apr|kwiecien|kwietnia|kwi|nisan|nis",
+  "may|maj|maja|mayis",
+  "june|jun|czerwiec|czerwca|cze|haziran|haz",
+  "july|jul|lipiec|lipca|lip|temmuz|tem",
+  "august|aug|sierpien|sierpnia|sie|agustos|agu",
+  "september|sept|sep|wrzesien|wrzesnia|wrz|eylul|eyl",
+  "october|oct|pazdziernik|pazdziernika|paz|ekim|eki",
+  "november|nov|listopad|listopada|lis|kasim|kas",
+  "december|dec|grudzien|grudnia|gru|aralik|ara",
+];
+
 export const PATTERNS = {
-  number: "[-+]?\\d+(\\.\\d+)?([eE][-+]?\\d+)?|[-+]?\\.\\d+",
-  comma: "[-+]?\\d+,\\d+",
-  thousand: "[-+]?\\d{1,3}(,\\d{3})+(\\.\\d+)?",
-  spaced: "[-+]?\\d{1,3}([ \u00a0\u202f]\\d{3})+([.,]\\d+)?",
-  unit: "[-+]?[$€£₺]?\\s?[-+]?\\d[\\d.,]*([ \u00a0\u202f]\\d{3})*([.,]\\d+)?\\s?(%|[$€£₺]|[a-zA-Zµ°²³/ł]{1,6})?",
+  number: "[-+\u2212]?\\d+(\\.\\d+)?([eE][-+]?\\d+)?|[-+\u2212]?\\.\\d+",
+  comma: "[-+\u2212]?\\d+,\\d+",
+  thousand: "[-+\u2212]?\\d{1,3}(,\\d{3})+(\\.\\d+)?",
+  spaced: "[-+\u2212]?\\d{1,3}([ \u00a0\u202f]\\d{3})+([.,]\\d+)?",
+  unit: "[-+\u2212]?[$€£₺%]?\\s?[-+\u2212]?\\d[\\d.,]*([ \u00a0\u202f]\\d{3})*([.,]\\d+)?\\s?(%|[$€£₺]|[a-zA-Zµ°²³/ł]{1,6})?",
   code: "0\\d+",
   iso: "\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}([ T].*)?",
   local: "\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4}([ T,].*)?",
@@ -20,12 +36,17 @@ export const PATTERNS = {
   quarter: "(18|19|20)\\d{2}[-/ ]?[QqKk][1-4]|[QqKk][1-4][-/ ](18|19|20)\\d{2}",
   year: "1\\d{3}|20\\d{2}|2100",
   compact: "(19|20)\\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])",
-  words: "(\\d{1,2}[- ])?[A-Za-z]{3,9}[- .]+(\\d{1,2},? )?\\d{4}",
+  words: "(\\d{1,2}[- ])?[^\\s\\d.,;:/-]{3,14}[- .]+(\\d{1,2},? )?\\d{4}( ?r\\.?)?",
 };
+const AMOUNT = "[-+]?\\d[\\d.,]*([ \u00a0\u202f]\\d{3})*([.,]\\d+)?";
+const DOTTED = "[-+]?\\d{1,3}(\\.\\d{3})+";
 const DATE_KINDS = ["iso", "local", "short", "month", "quarter", "words"];
 const DATE_NAME = /(^|[^a-z])yrs?($|[^a-z])|season|sezon|date|time|day|month|year|rok|data|dzie[nń]|miesi[aą]c|tarih|y[ıi]l|\bay\b|datum|jahr|fecha|period|quarter|kwarta|[cç]eyrek|_at$|timestamp/i;
 const NOT_EVENT = /built|remod|founded|creat|updat|modif|load|insert|birth|dob|expir|delet|export|import/i;
 const ID_NAME = /(^|[^a-z])(id|uuid|guid|key)($|[^a-z])|(^|[^a-z])(licen[cs]e|order|invoice|account|customer|ticket|serial|case|registration|student|patient|employee|member|product|item|card|file|ref|reference|row)[ _.-]?(nr|no|number)$|^(nr|no|number)$|^(index|idx)$/i;
+
+const monthName = (c) => `regexp_extract(strip_accents(replace(replace(lower(${c}), 'ł', 'l'), 'ı', 'i')), '[a-z]+')`;
+const wordDate = (c) => `CASE WHEN regexp_full_match(${c}, ${text(PATTERNS.words)}) THEN ${monthName(c)} IN ${inList(MONTHS.join("|").split("|"))} ELSE false END`;
 
 export const double = (value) => `'${value}'::DOUBLE`;
 const text = (value) => `'${String(value).replaceAll("\0", "").replaceAll("'", "''")}'`;
@@ -91,7 +112,7 @@ export async function narrow(query, profile, needs, date) {
 }
 
 async function describe(query, c, name, rows, padded) {
-  const counts = Object.entries(PATTERNS).map(([kind, p]) => `count(*) FILTER (regexp_full_match(${c}, ${text(p)}))::DOUBLE AS ${kind}`);
+  const counts = Object.entries(PATTERNS).map(([kind, p]) => `count(*) FILTER (${kind === "words" ? wordDate(c) : `regexp_full_match(${c}, ${text(p)})`})::DOUBLE AS ${kind}`);
   const distinct = rows > 1_000_000 ? `approx_count_distinct(${c})` : `count(DISTINCT ${c})`;
   const [found] = await query(`SELECT count(${c})::DOUBLE AS filled, ${distinct}::DOUBLE AS different, avg(length(${c})) AS long,
     count(*) FILTER (regexp_full_match(${c}, '[A-Za-z]{2}'))::DOUBLE AS letters, count(*) FILTER (${c} LIKE '% %')::DOUBLE AS spaces, count(*) FILTER (lower(${c}) IN ('true', 'false', 'yes', 'no', 'y', 'n', 't', 'f', '0', '1'))::DOUBLE AS switches, count(*) FILTER (regexp_full_match(${c}, '[A-Za-z]{1,5}([.^_-][A-Za-z_]*)?'))::DOUBLE AS capitals, ${counts.join(", ")} FROM t`);
@@ -101,7 +122,6 @@ async function describe(query, c, name, rows, padded) {
   const real = Math.max(1, found.filled - hiddenCount);
   const numeric = found.number + Math.max(found.thousand, found.comma) + found.spaced;
   const most = rows < 10 ? 0.6 : 0.8;
-  column.commaDecimal = found.comma > 0 && found.comma > found.thousand;
   const dates = DATE_KINDS.reduce((sum, k) => sum + found[k], 0);
   const named = DATE_NAME.test(name);
   if (!found.filled || found.filled === hiddenCount) column.type = "empty";
@@ -171,6 +191,8 @@ export function setDates(column, order) {
   const { c } = column;
   const day = `regexp_replace(regexp_extract(${c}, '^[^ T,]+'), '[-/.]', '-', 'g')`;
   const [a, b] = order === "month" ? ["%m", "%d"] : ["%d", "%m"];
+  const dayInWords = `coalesce(nullif(regexp_extract(${c}, '(^|\\D)(\\d{1,2})(\\D|$)', 2), ''), '1')`;
+  const month = `CASE ${monthName(c)} ${MONTHS.map((names, i) => names.split("|").map((n) => `WHEN '${n}' THEN '${i + 1}'`).join(" ")).join(" ")} END`;
   const parts = [
     `WHEN regexp_full_match(${c}, '[12]e[+]?0?3') THEN make_date(try_cast(${c} AS DOUBLE)::INT, 1, 1)`,
     `WHEN regexp_full_match(${c}, ${text(PATTERNS.iso)}) THEN try_strptime(${day}, '%Y-%m-%d')`,
@@ -179,8 +201,8 @@ export function setDates(column, order) {
       THEN try_strptime(${day}, '${a}-${b}-%y') - INTERVAL 100 YEAR ELSE try_strptime(${day}, '${a}-${b}-%y') END`,
     `WHEN regexp_full_match(${c}, ${text(PATTERNS.month)}) THEN try_strptime(${day} || '-01', '%Y-%m-%d')`,
     `WHEN regexp_full_match(${c}, ${text(PATTERNS.quarter)}) THEN make_date(regexp_extract(${c}, '\\d{4}')::INT, regexp_extract(${c}, '[QqKk]([1-4])', 1)::INT * 3 - 2, 1)`,
-    `WHEN regexp_full_match(${c}, ${text(PATTERNS.words)}) THEN try_strptime(regexp_replace(replace(replace(${c}, ',', ''), '.', ''), '[- ]+', ' ', 'g'),
-      ['%d %b %Y', '%d %B %Y', '%b %d %Y', '%B %d %Y', '%b %Y', '%B %Y'])`,
+    `WHEN regexp_full_match(${c}, ${text(PATTERNS.words)}) THEN coalesce(try_strptime(regexp_replace(replace(replace(${c}, ',', ''), '.', ''), '[- ]+', ' ', 'g'),
+      ['%d %b %Y', '%d %B %Y', '%b %d %Y', '%B %d %Y', '%b %Y', '%B %Y']), try_strptime(regexp_extract(${c}, '\\d{4}') || '-' || ${month} || '-' || ${dayInWords}, '%Y-%m-%d'))`,
   ];
   if (column.dateKind === "compact") parts.push(`WHEN regexp_full_match(${c}, ${text(PATTERNS.compact)}) THEN try_strptime(${c}, '%Y%m%d')`);
   if (column.dateKind === "year") parts.push(`WHEN regexp_full_match(${c}, ${text(PATTERNS.year)}) THEN try_strptime(${c} || '-01-01', '%Y-%m-%d')`);
@@ -189,11 +211,16 @@ export function setDates(column, order) {
 }
 
 async function describeNumbers(query, column) {
-  const c = column.withUnit ? `regexp_extract(${column.c}, '[-+]?\\d[\\d.,]*([ \u00a0\u202f]\\d{3})*([.,]\\d+)?')` : column.c;
-  const plain = column.commaDecimal ? `replace(replace(regexp_replace(${c}, '[ \u00a0\u202f]', '', 'g'), '.', ''), ',', '.')` : `replace(regexp_replace(${c}, '[ \u00a0\u202f]', '', 'g'), ',', '')`;
-  const both = column.commaDecimal
-    ? `CASE WHEN regexp_full_match(${c}, ${text(PATTERNS.number)}) THEN ${c} ELSE ${plain} END`
-    : plain;
+  const signed = `replace(${column.c}, '\u2212', '-')`;
+  const c = column.withUnit ? `regexp_extract(regexp_replace(${signed}, '^([-+]?)[$€£₺%]\\s?', '\\1'), ${text(AMOUNT)})` : signed;
+  const solid = `regexp_replace(${c}, '[ \u00a0\u202f]', '', 'g')`;
+  // "12,50" and "1.500,00" have a decimal comma, "1,500" and "1,500.00" do not
+  const [{ comma, thousand, dotted }] = await query(`SELECT count(*) FILTER (regexp_full_match(x, ${text(`${PATTERNS.comma}|${DOTTED},\\d+`)}))::DOUBLE AS comma,
+    count(*) FILTER (regexp_full_match(x, ${text(PATTERNS.thousand)}))::DOUBLE AS thousand, count(*) FILTER (regexp_full_match(x, ${text(`${DOTTED},\\d+`)}))::DOUBLE AS dotted FROM (SELECT ${solid} AS x FROM t)`);
+  column.commaDecimal = comma > thousand;
+  const plain = column.commaDecimal ? `replace(replace(${solid}, '.', ''), ',', '.')` : `replace(${solid}, ',', '')`;
+  const asIs = `regexp_full_match(${c}, ${text(PATTERNS.number)})${dotted ? ` AND NOT regexp_full_match(${c}, ${text(DOTTED)})` : ""}`;
+  const both = column.commaDecimal ? `CASE WHEN ${asIs} THEN ${c} ELSE ${plain} END` : plain;
   column.number = `try_cast(${both} AS DOUBLE)`;
   const markers = await query(`SELECT ${c} AS value, count(*)::DOUBLE AS times FROM t WHERE regexp_replace(${c}, '\\.0+$', '') IN ${inList(MARKER_NUMBERS)} GROUP BY 1`);
   for (const { value, times } of markers) {

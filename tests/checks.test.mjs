@@ -356,3 +356,43 @@ test("missing hours are found inside days that look full", async () => {
   const orders = range(24 * 40, (i) => `${hour(i).slice(0, -2)}${String((i * 7) % 60).padStart(2, "0")},${wave(i)}`).filter((_, i) => i % 9);
   await expect(table("ordered_at,total", orders), "gaps", "ok", /every day/);
 });
+
+test("numbers written the Polish and Turkish way", async () => {
+  const read = async (cells) => {
+    const { profile } = await check(table("day;reading", cells.map((v, i) => `${day(i)};${v}`)), {}, "test.csv", { delimiter: ";" });
+    const { type, low, high } = profile.columns[1];
+    return [type, low, high];
+  };
+  const cells = (make) => range(40, (i) => make(500 + i));
+  assert.deepEqual(await read(cells((n) => `${n},50 zł`)), ["number", 500.5, 539.5]);
+  assert.deepEqual(await read(cells((n) => `1.${n},50`)), ["number", 1500.5, 1539.5]);
+  assert.deepEqual(await read(cells((n) => `1 ${n},50`)), ["number", 1500.5, 1539.5]);
+  assert.deepEqual(await read(cells((n) => (n % 2 ? `1.${n},50 TL` : `1.${n} TL`))), ["number", 1500, 1539.5]);
+  assert.deepEqual(await read(cells((n) => `%${n},5`)), ["number", 500.5, 539.5]);
+  assert.deepEqual(await read(cells((n) => `-₺${n},50`)), ["number", -539.5, -500.5]);
+  assert.deepEqual(await read(cells((n) => `\u2212${n}.5`)), ["number", -539.5, -500.5]);
+  assert.deepEqual(await read(cells((n) => `$1,${n}`)), ["number", 1500, 1539]);
+  assert.deepEqual(await read(cells((n) => `1,${n}.50`)), ["number", 1500.5, 1539.5]);
+  const humidity = (odd) => table("day;humidity", range(120, (i) => `${day(i)};${i === 50 ? odd : `${40 + (i % 40)} %`}`));
+  await expect(humidity("55,5 %"), "impossible", "ok");
+  await expect(humidity("155,5 %"), "impossible", "look", /can not be a real humidity/);
+});
+
+test("month names in Polish and Turkish", async () => {
+  const names = {
+    pl: ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"],
+    short: ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"],
+    tr: ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"],
+    capitals: ["OCAK", "ŞUBAT", "MART", "NİSAN", "MAYIS", "HAZİRAN", "TEMMUZ", "AĞUSTOS", "EYLÜL", "EKİM", "KASIM", "ARALIK"],
+    en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec"],
+  };
+  const file = (words, end = "") => table("date,x", range(366, (i) => `${Number(day(i).slice(8))} ${words[Number(day(i).slice(5, 7)) - 1]} 2024${end},${wave(i)}`));
+  for (const words of [...Object.values(names), names.tr.map((n) => n.normalize("NFD"))]) {
+    await expect(file(words), "period", "ok", /2024-01-01 to 2024-12-31/);
+    await expect(file(words), "gaps", "ok", /every day/);
+  }
+  await expect(file(names.pl, " r."), "period", "ok", /2024-01-01 to 2024-12-31/);
+  await expect(table("ay,x", range(36, (i) => `${names.tr[i % 12]} ${2021 + Math.floor(i / 12)},${i}`)), "gaps", "ok", /every month/);
+  const { profile } = await check(table("model,x", range(40, (i) => `Astra ${1990 + i},${i}`)));
+  assert.equal(profile.columns[0].type, "text");
+});
