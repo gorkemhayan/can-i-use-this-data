@@ -22,6 +22,8 @@ export const PATTERNS = {
   compact: "(19|20)\\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])",
   words: "(\\d{1,2}[- ])?[A-Za-z]{3,9}[- .]+(\\d{1,2},? )?\\d{4}",
 };
+const AMOUNT = "[-+]?\\d[\\d.,]*([ \u00a0\u202f]\\d{3})*([.,]\\d+)?";
+const EUROPEAN = "[-+]?\\d{1,3}([. \u00a0\u202f]\\d{3})+,\\d+";
 const DATE_KINDS = ["iso", "local", "short", "month", "quarter", "words"];
 const DATE_NAME = /(^|[^a-z])yrs?($|[^a-z])|season|sezon|date|time|day|month|year|rok|data|dzie[nń]|miesi[aą]c|tarih|y[ıi]l|\bay\b|datum|jahr|fecha|period|quarter|kwarta|[cç]eyrek|_at$|timestamp/i;
 const NOT_EVENT = /built|remod|founded|creat|updat|modif|load|insert|birth|dob|expir|delet|export|import/i;
@@ -116,6 +118,11 @@ async function describe(query, c, name, rows, padded) {
     const [{ odd }] = await query(`SELECT count(*)::DOUBLE AS odd FROM t WHERE regexp_full_match(${c}, ${text(PATTERNS.unit)})
       AND NOT regexp_full_match(lower(trim(regexp_extract(${c}, '[^0-9.,]*$'))), ${text(`(${UNITS})?`)})`);
     if (odd / real > 0.1) Object.assign(column, { type: "text", withUnit: false });
+    // "12,50 zł" and "1.500,00" are no plain numbers, so the counts above did not see their commas
+    const amount = `regexp_extract(${c}, ${text(AMOUNT)})`;
+    const [{ comma, thousand }] = await query(`SELECT count(*) FILTER (regexp_full_match(${amount}, ${text(`${PATTERNS.comma}|${EUROPEAN}`)}))::DOUBLE AS comma,
+      count(*) FILTER (regexp_full_match(${amount}, ${text(PATTERNS.thousand)}))::DOUBLE AS thousand FROM t`);
+    column.commaDecimal = comma > thousand;
   } else column.type = "text";
   column.numeric = numeric;
 
@@ -189,7 +196,7 @@ export function setDates(column, order) {
 }
 
 async function describeNumbers(query, column) {
-  const c = column.withUnit ? `regexp_extract(${column.c}, '[-+]?\\d[\\d.,]*([ \u00a0\u202f]\\d{3})*([.,]\\d+)?')` : column.c;
+  const c = column.withUnit ? `regexp_extract(${column.c}, ${text(AMOUNT)})` : column.c;
   const plain = column.commaDecimal ? `replace(replace(regexp_replace(${c}, '[ \u00a0\u202f]', '', 'g'), '.', ''), ',', '.')` : `replace(regexp_replace(${c}, '[ \u00a0\u202f]', '', 'g'), ',', '')`;
   const both = column.commaDecimal
     ? `CASE WHEN regexp_full_match(${c}, ${text(PATTERNS.number)}) THEN ${c} ELSE ${plain} END`

@@ -356,3 +356,19 @@ test("missing hours are found inside days that look full", async () => {
   const orders = range(24 * 40, (i) => `${hour(i).slice(0, -2)}${String((i * 7) % 60).padStart(2, "0")},${wave(i)}`).filter((_, i) => i % 9);
   await expect(table("ordered_at,total", orders), "gaps", "ok", /every day/);
 });
+
+test("decimal commas are read when there is a unit or a thousands dot", async () => {
+  const numbers = async (value) => {
+    const { profile } = await check(table("day;reading", range(120, (i) => `${day(i)};${value(i)}`)));
+    const [, { type, low, high }] = profile.columns;
+    return { type, low, high };
+  };
+  assert.deepEqual(await numbers((i) => `${500 + i},50 zł`), { type: "number", low: 500.5, high: 619.5 });
+  assert.deepEqual(await numbers((i) => `1.${500 + i},50`), { type: "number", low: 1500.5, high: 1619.5 });
+  assert.deepEqual(await numbers((i) => `1 ${500 + i},50 zł`), { type: "number", low: 1500.5, high: 1619.5 });
+  assert.deepEqual(await numbers((i) => `$1,${500 + i}`), { type: "number", low: 1500, high: 1619 });
+  assert.deepEqual(await numbers((i) => `$1,${500 + i}.50`), { type: "number", low: 1500.5, high: 1619.5 });
+  const humidity = (rows) => table("day;humidity", rows.map((v, i) => `${day(i)};${v}`));
+  await expect(humidity(range(120, (i) => (i === 50 ? "55,5 %" : `${40 + (i % 40)} %`))), "impossible", "ok");
+  await expect(humidity(range(120, (i) => (i === 50 ? "155,5 %" : `${40 + (i % 40)} %`))), "impossible", "look", /can not be a real humidity/);
+});
