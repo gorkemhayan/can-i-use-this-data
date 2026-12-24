@@ -24,7 +24,7 @@ p { margin: 0 0 16px; max-width: 62ch; }
 .drop { border: 2px dashed var(--line); padding: 32px 24px; }
 .drop.over { border-color: var(--blue); background: #e6ecfa; }
 .drop p { margin: 16px 0 0; color: var(--soft); }
-#file { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#file { position: absolute; left: 0; opacity: 0; width: 1px; height: 1px; }
 .button, button { display: inline-block; font: 600 17px/1 Plex, "Segoe UI", sans-serif; padding: 16px 24px; border: 2px solid var(--blue); border-radius: 2px; cursor: pointer; white-space: nowrap; }
 .button { background: var(--blue); color: #fff; }
 .plain { background: none; color: var(--blue); margin-left: 8px; }
